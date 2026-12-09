@@ -58,7 +58,7 @@ class _WelcomePageState extends State<WelcomePage> {
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.bold,
-                    color: Colors.pink.shade700,
+                    color: Colors.black,
                   ),
                 ),
                 const SizedBox(height: 24),

@@ -43,7 +43,7 @@ class HomePage extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 36,
                     fontWeight: FontWeight.bold,
-                    color: Colors.pink.shade700,
+                    color: Colors.black,
                   ),
                 ),
                 const SizedBox(height: 12),

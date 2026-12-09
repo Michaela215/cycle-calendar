@@ -5,7 +5,7 @@ class StripedBackground extends StatelessWidget {
 
   final Widget child;
 
- static const backgroundColor = Color(0xFFFFE680);
+ static const backgroundColor = Color(0XFFFFFDF5);
 
   @override
   Widget build(BuildContext context) {

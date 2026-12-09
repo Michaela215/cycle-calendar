@@ -3,12 +3,14 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart';
 
+import 'app_style.dart';
 import 'day_notes_storage.dart';
 import 'fertility.dart';
 import 'home_page.dart';
 import 'period_storage.dart';
 import 'profile_storage.dart';
 import 'striped_background.dart';
+import 'todo_paper.dart';
 import 'welcome_page.dart';
 
 Future<void> main() async {
@@ -17,10 +19,17 @@ Future<void> main() async {
   runApp(const CycleCalendarApp());
 }
 
-Color fertilityColor(FertilityLevel level) => switch (level) {
-      FertilityLevel.peak => Colors.blue.shade600,
-      FertilityLevel.fertile => Colors.lightBlue.shade100,
+Color fertilityRingColor(FertilityLevel level) => switch (level) {
+      FertilityLevel.peak => Colors.blue.shade700,
+      FertilityLevel.fertile => Colors.lightBlue.shade300,
       FertilityLevel.none => Colors.transparent,
+    };
+
+Color phaseColor(CyclePhase phase) => switch (phase) {
+      CyclePhase.menstrual => const Color(0xFFF6C1CF),
+      CyclePhase.follicular => const Color(0xFFCDEFD8),
+      CyclePhase.ovulatory => const Color(0xFFBDEBEA),
+      CyclePhase.luteal => const Color(0xFFE3D7F5),
     };
 
 class CycleCalendarApp extends StatelessWidget {
@@ -166,6 +175,9 @@ class _CalendarPageState extends State<CalendarPage> {
     _storage.save(_periodStart, _periodEnd);
   }
 
+  DayEntry _currentEntry() =>
+      _notes[dayKey(_selectedDay!)] ?? const DayEntry();
+
   void _updateEntry(DayEntry entry) {
     final key = dayKey(_selectedDay!);
     setState(() {
@@ -178,22 +190,134 @@ class _CalendarPageState extends State<CalendarPage> {
     _notesStorage.save(_notes);
   }
 
+  void _addTodo(String text) {
+    final entry = _currentEntry();
+    if (entry.todos.length >= maxTodosPerDay) {
+      _showMessage('Na jeden den můžeš mít nejvýš $maxTodosPerDay úkolů.');
+      return;
+    }
+    _updateEntry(entry.withTodos([...entry.todos, TodoItem(text: text)]));
+  }
+
+  void _toggleTodo(int index) {
+    final entry = _currentEntry();
+    final todos = [...entry.todos];
+    todos[index] = todos[index].toggled();
+    _updateEntry(entry.withTodos(todos));
+  }
+
+  void _removeTodo(int index) {
+    final entry = _currentEntry();
+    final todos = [...entry.todos]..removeAt(index);
+    _updateEntry(entry.withTodos(todos));
+  }
+
   void _showMessage(String text) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(text)),
     );
   }
 
-  Widget _legendItem(Color color, String text) {
+  CyclePhase? _phaseOf(DateTime day) {
+    final start = _periodStart;
+    if (start == null) return null;
+    return cyclePhase(day, start, _periodEnd);
+  }
+
+  FertilityLevel _levelOf(DateTime day) {
+    final start = _periodStart;
+    if (start == null) return FertilityLevel.none;
+    return fertilityLevel(day, start);
+  }
+
+  Widget _phaseBand(DateTime day, Widget child) {
+    final phase = _phaseOf(day);
+    if (phase == null) return Center(child: child);
+
+    final roundLeft = _phaseOf(addDays(day, -1)) != phase ||
+        day.weekday == DateTime.monday;
+    final roundRight = _phaseOf(addDays(day, 1)) != phase ||
+        day.weekday == DateTime.sunday;
+    const radius = Radius.circular(20);
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Container(
+            margin: EdgeInsets.only(
+              top: 6,
+              bottom: 6,
+              left: roundLeft ? 2 : 0,
+              right: roundRight ? 2 : 0,
+            ),
+            decoration: BoxDecoration(
+              color: phaseColor(phase),
+              borderRadius: BorderRadius.horizontal(
+                left: roundLeft ? radius : Radius.zero,
+                right: roundRight ? radius : Radius.zero,
+              ),
+            ),
+          ),
+        ),
+        Center(child: child),
+      ],
+    );
+  }
+
+  Widget _dayCircle(
+    DateTime day, {
+    Color? fill,
+    Color? border,
+    double borderWidth = 2,
+    Color textColor = Colors.black87,
+    List<BoxShadow>? shadow,
+  }) {
+    return Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: fill,
+        border: border == null
+            ? null
+            : Border.all(color: border, width: borderWidth),
+        boxShadow: shadow,
+      ),
+      child: Text('${day.day}', style: TextStyle(color: textColor)),
+    );
+  }
+
+  Widget _square(Color color) => Container(
+        width: 16,
+        height: 16,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(4),
+        ),
+      );
+
+  Widget _circle(Color color) => Container(
+        width: 16,
+        height: 16,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      );
+
+  Widget _ring(Color color, double width) => Container(
+        width: 16,
+        height: 16,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: color, width: width),
+        ),
+      );
+
+  Widget _legendItem(Widget swatch, String text) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Container(
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
+          swatch,
           const SizedBox(width: 8),
           Expanded(child: Text(text)),
         ],
@@ -207,19 +331,22 @@ class _CalendarPageState extends State<CalendarPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _legendItem(Colors.pink, 'Menstruace'),
+          _legendItem(_circle(Colors.pink), 'Zadaná menstruace'),
+          for (final phase in CyclePhase.values)
+            _legendItem(_square(phaseColor(phase)), phaseLabel(phase)),
           _legendItem(
-            fertilityColor(FertilityLevel.fertile),
+            _ring(fertilityRingColor(FertilityLevel.fertile), 2),
             fertilityLabel(FertilityLevel.fertile),
           ),
           _legendItem(
-            fertilityColor(FertilityLevel.peak),
+            _ring(fertilityRingColor(FertilityLevel.peak), 3),
             fertilityLabel(FertilityLevel.peak),
           ),
           const SizedBox(height: 4),
           const Text(
-            'Pouze orientační, není antikoncepce.',
-            style: TextStyle(fontStyle: FontStyle.italic),
+            'Pouze orientační, není antikoncepce. '
+            'Fáze jsou odhad – u nepravidelného cyklu nemusí sedět.',
+            style: infoStyle,
           ),
         ],
       ),
@@ -252,12 +379,11 @@ class _CalendarPageState extends State<CalendarPage> {
     final day = _selectedDay;
     if (day == null) return const SizedBox.shrink();
 
-    final entry = _notes[dayKey(day)] ?? const DayEntry();
+    final entry = _currentEntry();
     final title = DateFormat('d. M.', 'cs_CZ').format(day);
     final heading = Theme.of(context).textTheme.titleMedium;
-    final start = _periodStart;
-    final level =
-        start == null ? FertilityLevel.none : fertilityLevel(day, start);
+    final phase = _phaseOf(day);
+    final level = _levelOf(day);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -265,10 +391,18 @@ class _CalendarPageState extends State<CalendarPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Divider(),
-          if (level != FertilityLevel.none) ...[
-            _legendItem(fertilityColor(level), fertilityLabel(level)),
+          if (phase != null)
+            _legendItem(_square(phaseColor(phase)), phaseLabel(phase)),
+          if (level != FertilityLevel.none)
+            _legendItem(
+              _ring(
+                fertilityRingColor(level),
+                level == FertilityLevel.peak ? 3 : 2,
+              ),
+              fertilityLabel(level),
+            ),
+          if (phase != null || level != FertilityLevel.none)
             const SizedBox(height: 12),
-          ],
           Text('Jak se cítíš $title?', style: heading),
           const SizedBox(height: 8),
           Wrap(
@@ -278,12 +412,8 @@ class _CalendarPageState extends State<CalendarPage> {
                 ChoiceChip(
                   label: Text(moods[i], style: const TextStyle(fontSize: 22)),
                   selected: entry.mood == i,
-                  onSelected: (selected) => _updateEntry(
-                    DayEntry(
-                      mood: selected ? i : null,
-                      symptoms: entry.symptoms,
-                    ),
-                  ),
+                  onSelected: (selected) =>
+                      _updateEntry(entry.withMood(selected ? i : null)),
                 ),
             ],
           ),
@@ -305,12 +435,23 @@ class _CalendarPageState extends State<CalendarPage> {
                     } else {
                       updated.remove(symptom);
                     }
-                    _updateEntry(
-                      DayEntry(mood: entry.mood, symptoms: updated),
-                    );
+                    _updateEntry(entry.withSymptoms(updated));
                   },
                 ),
             ],
+          ),
+          const SizedBox(height: 24),
+          TodoPaper(
+            key: ValueKey(dayKey(day)),
+            items: entry.todos,
+            onAdd: _addTodo,
+            onToggle: _toggleTodo,
+            onRemove: _removeTodo,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Úkoly zůstanou jen v tomto zařízení, šifrovaně.',
+            style: infoStyle,
           ),
           const SizedBox(height: 24),
         ],
@@ -325,7 +466,12 @@ class _CalendarPageState extends State<CalendarPage> {
     return StripedBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(title: const Text('Kalendář')),
+        appBar: AppBar(
+          title: Text(
+            'Feel & Flow 🌸',
+            style: scriptStyle(30, color: Colors.black, weight: FontWeight.bold),
+          ),
+        ),
         body: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -343,20 +489,7 @@ class _CalendarPageState extends State<CalendarPage> {
                 rangeStartDay: _periodStart,
                 rangeEndDay: _periodEnd,
                 calendarStyle: CalendarStyle(
-                  rangeHighlightColor: Colors.pink.shade100,
-                  todayDecoration: BoxDecoration(
-                    color: const Color(0xFFFFD54F),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x99FFC107),
-                        blurRadius: 8,
-                        spreadRadius: 1,
-                      ),
-                    ],
-                  ),
-                  todayTextStyle: const TextStyle(color: Colors.black87),
+                  rangeHighlightColor: phaseColor(CyclePhase.menstrual),
                   rangeStartDecoration: const BoxDecoration(
                     color: Colors.pink,
                     shape: BoxShape.circle,
@@ -367,48 +500,69 @@ class _CalendarPageState extends State<CalendarPage> {
                   ),
                 ),
                 calendarBuilders: CalendarBuilders(
+                  headerTitleBuilder: (context, day) {
+                    final month = DateFormat.yMMMM('cs_CZ').format(day);
+                    return Center(
+                      child: Text(
+                        '$month ${monthEmojis[day.month - 1]}',
+                        style: const TextStyle(fontSize: 17),
+                      ),
+                    );
+                  },
+                  todayBuilder: (context, day, focusedDay) {
+                    final level = _levelOf(day);
+                    return _phaseBand(
+                      day,
+                      _dayCircle(
+                        day,
+                        fill: const Color(0xFFFFD54F),
+                        border: level == FertilityLevel.none
+                            ? Colors.white
+                            : fertilityRingColor(level),
+                        borderWidth: level == FertilityLevel.peak ? 3 : 2,
+                        shadow: const [
+                          BoxShadow(
+                            color: Color(0x99FFC107),
+                            blurRadius: 8,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                   selectedBuilder: (context, day, focusedDay) {
                     final isPeriodEdge = isSameDay(day, _periodStart) ||
                         isSameDay(day, _periodEnd);
-                    return Container(
-                      margin: const EdgeInsets.all(6),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isPeriodEdge ? Colors.pink : null,
-                        border: Border.all(
-                          color: Colors.pink.shade700,
-                          width: 2,
-                        ),
-                      ),
-                      child: Text(
-                        '${day.day}',
-                        style: TextStyle(
-                          color: isPeriodEdge ? Colors.white : Colors.black87,
-                        ),
+                    return _phaseBand(
+                      day,
+                      _dayCircle(
+                        day,
+                        fill: isPeriodEdge ? Colors.pink : null,
+                        border: Colors.pink.shade700,
+                        textColor:
+                            isPeriodEdge ? Colors.white : Colors.black87,
                       ),
                     );
                   },
                   defaultBuilder: (context, day, focusedDay) {
-                    final start = _periodStart;
-                    if (start == null) return null;
-                    final level = fertilityLevel(day, start);
-                    if (level == FertilityLevel.none) return null;
-                    final peak = level == FertilityLevel.peak;
+                    final phase = _phaseOf(day);
+                    if (phase == null) return null;
+                    final level = _levelOf(day);
+                    final info = [
+                      phaseLabel(phase),
+                      if (level != FertilityLevel.none) fertilityLabel(level),
+                    ].join('\n');
+
                     return Tooltip(
-                      message: fertilityLabel(level),
-                      child: Container(
-                        margin: const EdgeInsets.all(6),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: fertilityColor(level),
-                        ),
-                        child: Text(
-                          '${day.day}',
-                          style: TextStyle(
-                            color: peak ? Colors.white : Colors.black87,
-                          ),
+                      message: info,
+                      child: _phaseBand(
+                        day,
+                        _dayCircle(
+                          day,
+                          border: level == FertilityLevel.none
+                              ? null
+                              : fertilityRingColor(level),
+                          borderWidth: level == FertilityLevel.peak ? 3 : 2,
                         ),
                       ),
                     );
@@ -417,7 +571,7 @@ class _CalendarPageState extends State<CalendarPage> {
                     final mood = _notes[dayKey(day)]?.mood;
                     if (mood == null) return null;
                     return Positioned(
-                      bottom: 2,
+                      bottom: 1,
                       child: Text(
                         moods[mood],
                         style: const TextStyle(fontSize: 10),

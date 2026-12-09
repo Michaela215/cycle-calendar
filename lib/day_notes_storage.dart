@@ -13,30 +13,85 @@ const symptomOptions = [
   'Citlivá prsa',
 ];
 
+const maxTodoLength = 100;
+const maxTodosPerDay = 20;
+
 String dayKey(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-'
     '${d.day.toString().padLeft(2, '0')}';
 
+class TodoItem {
+  final String text;
+  final bool done;
+
+  const TodoItem({required this.text, this.done = false});
+
+  TodoItem toggled() => TodoItem(text: text, done: !done);
+
+  Map<String, dynamic> toJson() => {'text': text, 'done': done};
+
+  /// Vrátí null, pokud data nedávají smysl (allowlist / validace).
+  static TodoItem? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final text = json['text'];
+    if (text is! String) return null;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return null;
+    return TodoItem(
+      text: trimmed.length > maxTodoLength
+          ? trimmed.substring(0, maxTodoLength)
+          : trimmed,
+      done: json['done'] == true,
+    );
+  }
+}
+
 class DayEntry {
   final int? mood;
   final Set<String> symptoms;
+  final List<TodoItem> todos;
 
-  const DayEntry({this.mood, this.symptoms = const {}});
+  const DayEntry({
+    this.mood,
+    this.symptoms = const {},
+    this.todos = const [],
+  });
 
-  bool get isEmpty => mood == null && symptoms.isEmpty;
+  bool get isEmpty => mood == null && symptoms.isEmpty && todos.isEmpty;
 
-  Map<String, dynamic> toJson() =>
-      {'mood': mood, 'symptoms': symptoms.toList()};
+  DayEntry withMood(int? newMood) =>
+      DayEntry(mood: newMood, symptoms: symptoms, todos: todos);
+
+  DayEntry withSymptoms(Set<String> newSymptoms) =>
+      DayEntry(mood: mood, symptoms: newSymptoms, todos: todos);
+
+  DayEntry withTodos(List<TodoItem> newTodos) =>
+      DayEntry(mood: mood, symptoms: symptoms, todos: newTodos);
+
+  Map<String, dynamic> toJson() => {
+        'mood': mood,
+        'symptoms': symptoms.toList(),
+        'todos': todos.map((t) => t.toJson()).toList(),
+      };
 
   factory DayEntry.fromJson(Map<String, dynamic> json) {
     final m = json['mood'];
-    final rawSymptoms = json['symptoms'] as List? ?? [];
+    final rawSymptoms = json['symptoms'] is List ? json['symptoms'] as List : [];
+    final rawTodos = json['todos'] is List ? json['todos'] as List : [];
+
+    final todos = <TodoItem>[];
+    for (final raw in rawTodos) {
+      final item = TodoItem.fromJson(raw);
+      if (item != null && todos.length < maxTodosPerDay) todos.add(item);
+    }
+
     return DayEntry(
       mood: (m is int && m >= 0 && m < moods.length) ? m : null,
       symptoms: {
         for (final s in rawSymptoms)
           if (s is String && symptomOptions.contains(s)) s,
       },
+      todos: todos,
     );
   }
 }
