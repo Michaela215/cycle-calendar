@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart';
+import 'todo_page.dart';
 
 import 'app_style.dart';
 import 'day_notes_storage.dart';
@@ -95,7 +96,11 @@ class _StartGateState extends State<StartGate> {
       MaterialPageRoute(builder: (_) => const CalendarPage()),
     );
   }
-
+  void _openTodo() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const CalendarPage()),
+    );
+  }
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -111,6 +116,7 @@ class _StartGateState extends State<StartGate> {
     return HomePage(
       userName: name,
       onOpenCalendar: _openCalendar,
+            onOpenTodo: _openTodo,
       onEditName: () => setState(() => _editing = true),
     );
   }
